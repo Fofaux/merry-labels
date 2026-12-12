@@ -44,6 +44,35 @@ export const FONT_FILES: Record<FontId, Record<Face, string>> = {
   },
 };
 
+const WEB_FACES: Array<[family: string, file: string, weight: number, style: 'normal' | 'italic']> = [
+  ['Nunito', 'nunito-400.ttf', 400, 'normal'],
+  ['Nunito', 'nunito-700.ttf', 700, 'normal'],
+  ['Nunito', 'nunito-400i.ttf', 400, 'italic'],
+  ['Nunito', 'nunito-700i.ttf', 700, 'italic'],
+  ['"Libre Franklin"', 'franklin-400.ttf', 400, 'normal'],
+  ['"Libre Franklin"', 'franklin-700.ttf', 700, 'normal'],
+  ['"Libre Franklin"', 'franklin-400i.ttf', 400, 'italic'],
+  ['"Libre Franklin"', 'franklin-700i.ttf', 700, 'italic'],
+  ['"Libre Baskerville"', 'baskerville-400.ttf', 400, 'normal'],
+  ['"Libre Baskerville"', 'baskerville-700.ttf', 700, 'normal'],
+  ['"Libre Baskerville"', 'baskerville-400i.ttf', 400, 'italic'],
+  ['Caveat', 'caveat-400.ttf', 400, 'normal'],
+  ['Caveat', 'caveat-700.ttf', 700, 'normal'],
+];
+
+/** Face rules use the site base, so GitHub Pages under /merry-labels/ and a root host both work. */
+export function installFonts(): void {
+  if (typeof document === 'undefined') return;
+  const base = import.meta.env.BASE_URL;
+  const css = WEB_FACES.map(([family, file, weight, style]) =>
+    `@font-face{font-family:${family};src:url("${base}fonts/${file}") format("truetype");font-weight:${weight};font-style:${style};font-display:swap;}`,
+  ).join('\n');
+  const styleEl = document.createElement('style');
+  styleEl.setAttribute('data-merry-fonts', '');
+  styleEl.textContent = css;
+  document.head.appendChild(styleEl);
+}
+
 export const FONT_LABELS: Record<FontId, string> = {
   nunito: 'Nunito',
   franklin: 'Franklin',

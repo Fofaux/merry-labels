@@ -10,12 +10,33 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Merry Labels" />
-    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
+    <link rel="icon" href="%BASE_URL%favicon.svg" type="image/svg+xml" />
     <title>Merry Labels</title>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="margin:0;background:#f6f1e7;color:#241c16">
+    <div id="root"><p id="boot" style="font:17px/1.4 sans-serif;padding:24px">Loading Merry Labels…</p></div>
+    <script>
+      window.addEventListener('load', function () {
+        setTimeout(function () {
+          var root = document.getElementById('root');
+          var boot = document.getElementById('boot');
+          if (!root || !boot || !root.contains(boot)) return;
+          var tell = function () {
+            boot.textContent = 'Merry Labels didn’t finish loading. Refresh the page.';
+          };
+          if (!('serviceWorker' in navigator)) { tell(); return; }
+          navigator.serviceWorker.getRegistrations().then(function (regs) {
+            return Promise.all(regs.map(function (reg) { return reg.unregister(); })).then(function () {
+              if (regs.length && !sessionStorage.getItem('merry-sw-reset')) {
+                sessionStorage.setItem('merry-sw-reset', '1');
+                location.reload();
+              } else tell();
+            });
+          }).catch(tell);
+        }, 12000);
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
     <noscript>Merry Labels needs JavaScript. It still keeps your addresses on this device.</noscript>
   </body>

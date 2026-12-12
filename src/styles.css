@@ -37,20 +37,6 @@ button { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 p { margin: 0; }
 
-@font-face { font-family: Nunito; src: url("/fonts/nunito-400.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: Nunito; src: url("/fonts/nunito-700.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
-@font-face { font-family: Nunito; src: url("/fonts/nunito-400i.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
-@font-face { font-family: Nunito; src: url("/fonts/nunito-700i.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }
-@font-face { font-family: "Libre Franklin"; src: url("/fonts/franklin-400.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: "Libre Franklin"; src: url("/fonts/franklin-700.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
-@font-face { font-family: "Libre Franklin"; src: url("/fonts/franklin-400i.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
-@font-face { font-family: "Libre Franklin"; src: url("/fonts/franklin-700i.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }
-@font-face { font-family: "Libre Baskerville"; src: url("/fonts/baskerville-400.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: "Libre Baskerville"; src: url("/fonts/baskerville-700.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
-@font-face { font-family: "Libre Baskerville"; src: url("/fonts/baskerville-400i.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
-@font-face { font-family: Caveat; src: url("/fonts/caveat-400.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: Caveat; src: url("/fonts/caveat-700.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
-
 .font-nunito { font-family: Nunito, sans-serif; }
 .font-franklin { font-family: "Libre Franklin", sans-serif; }
 .font-baskerville { font-family: "Libre Baskerville", serif; }
