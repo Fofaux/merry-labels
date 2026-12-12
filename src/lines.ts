@@ -17,7 +17,7 @@ export function headerKey(header: string): string {
 }
 
 export function isZipHeader(header: string): boolean {
-  return /^(zip|zip code|postal|postal code|postcode|post code)$/.test(headerKey(header));
+  return /^(zip|zip code|zipcode|postal|postal code|postalcode|postcode|post code)$/.test(headerKey(header));
 }
 
 /** Keep a short ZIP that Excel stored as a number, like 2134 → 02134. */
@@ -73,12 +73,12 @@ function findHeader(headers: string[], pattern: RegExp): string | undefined {
 
 const FIRST = /^(first|first name|fname|given|given name|firstname)$/;
 const LAST = /^(last|last name|lname|surname|family|family name|lastname)$/;
-const NAME = /^(name|full name|recipient|addressee|contact name)$/;
+const NAME = /^(name|full name|recipient|addressee|contact name|mailing name|recipient name|household|household name)$/;
 const A1 = /^(address|address 1|address1|street|street address|street 1|street address 1|address line 1|addr|addr 1|line 1|mailing address)$/;
 const A2 = /^(address 2|address2|street 2|street address 2|address line 2|addr 2|line 2|apt|apartment|suite|unit|apartment number)$/;
 const CITY = /^(city|town)$/;
 const STATE = /^(state|st|province|region|state province)$/;
-const ZIP = /^(zip|zip code|postal|postal code|postcode|post code)$/;
+const ZIP = /^(zip|zip code|zipcode|postal|postal code|postalcode|postcode|post code)$/;
 const COUNTRY = /^(country|nation)$/;
 
 export function guessLines(headers: string[]): LabelLine[] {

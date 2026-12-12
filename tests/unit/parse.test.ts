@@ -11,6 +11,20 @@ function fileFrom(name: string, bytes: Uint8Array | string, type: string): File 
 }
 
 describe('spreadsheet parsing', () => {
+  it('drops empty columns, trims cells, and keeps a lettered postal code', () => {
+    const sheet = tableToSheet('Cards', [
+      ['Name ', 'address', 'city', 'state', 'zip', '', ''],
+      ['The Lee Family  ', '  9 Elm Street', 'Austin ', 'TX', '2134', '', ''],
+      ['Pat Kim', '', 'Seattle', 'WA', 'A1A 1A1', '', ''],
+    ]);
+    expect(sheet.headers).toEqual(['Name', 'address', 'city', 'state', 'zip']);
+    expect(sheet.records[0].Name).toBe('The Lee Family');
+    expect(sheet.records[0].address).toBe('9 Elm Street');
+    expect(sheet.records[0].zip).toBe('02134');
+    expect(sheet.records[1].address).toBe('');
+    expect(sheet.records[1].zip).toBe('A1A 1A1');
+  });
+
   it('keeps CSV text, including a leading-zero ZIP', () => {
     const sheet = tableToSheet('Addresses', parseCsv(csv));
     expect(sheet.headers).toContain('Postal Code');

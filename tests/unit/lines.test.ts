@@ -30,6 +30,23 @@ describe('label lines', () => {
     expect(lines[0].bold).toBe(true);
   });
 
+  it('guesses a household name with lowercase address and zip headers', () => {
+    const lines = guessLines(['Name', 'address', 'city', 'state', 'zip']);
+    const record = {
+      Name: 'The Lee Family',
+      address: '9 Elm Street',
+      city: 'Austin',
+      state: 'TX',
+      zip: '78701',
+    };
+    expect(lines.map((line) => renderLine(line, record)).filter(Boolean)).toEqual([
+      'The Lee Family',
+      '9 Elm Street',
+      'Austin, TX 78701',
+    ]);
+    expect(lines[0].bold).toBe(true);
+  });
+
   it('guesses a single name column and a postal code', () => {
     const lines = guessLines(['Name', 'Street', 'Apartment', 'City', 'State', 'Postal Code']);
     const record = {

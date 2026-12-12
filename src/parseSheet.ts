@@ -72,8 +72,19 @@ function uniqueHeaders(raw: string[]): string[] {
   });
 }
 
+/** Drop columns that are blank from the header through the last row. */
+export function dropEmptyColumns(rows: string[][]): string[][] {
+  const width = rows.reduce((max, row) => Math.max(max, row.length), 0);
+  const keep: number[] = [];
+  for (let c = 0; c < width; c += 1) {
+    if (rows.some((row) => (row[c] ?? '').trim() !== '')) keep.push(c);
+  }
+  if (keep.length === width) return rows;
+  return rows.map((row) => keep.map((c) => row[c] ?? ''));
+}
+
 export function tableToSheet(name: string, rows: string[][]): ParsedSheet {
-  const trimmed = rows.map((row) => row.map((cell) => cell ?? ''));
+  const trimmed = dropEmptyColumns(rows.map((row) => row.map((cell) => cell ?? '')));
   while (trimmed.length > 0 && trimmed[trimmed.length - 1].every((cell) => cell.trim() === '')) trimmed.pop();
   if (trimmed.length === 0) throw new Error('That sheet is empty.');
   const headerRow = trimmed[0].map((cell) => cell.replace(/\s+/g, ' ').trim());
