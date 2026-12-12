@@ -34,6 +34,41 @@ async function spinWheel(page: Page, deltaY: number, flick: boolean): Promise<st
   }, { deltaY, flick });
 }
 
+async function wheelCenter(page: Page): Promise<string> {
+  return page.evaluate(() => {
+      const drum = document.querySelector('[data-font-wheel]');
+      const band = drum?.querySelector('.drum-window');
+      const id = drum?.getAttribute('data-center') || '';
+      const face = document.getElementById(`font-${id}`);
+      const preview = document.querySelector('[data-preview]')?.getAttribute('data-font');
+      if (!(drum instanceof HTMLElement) || !(band instanceof HTMLElement) || !(face instanceof HTMLElement)) {
+        return '';
+      }
+      const bandBox = band.getBoundingClientRect();
+      const faceBox = face.getBoundingClientRect();
+      const bandMid = bandBox.top + bandBox.height / 2;
+      const faceMid = faceBox.top + faceBox.height / 2;
+      const dy = Math.abs(faceMid - bandMid);
+      let intruders = 0;
+      for (const other of drum.querySelectorAll('.drum-face')) {
+        if (other === face || !(other instanceof HTMLElement)) continue;
+        if (getComputedStyle(other).visibility === 'hidden') continue;
+        const box = other.getBoundingClientRect();
+        const mid = box.top + box.height / 2;
+        if (Math.abs(mid - bandMid) < bandBox.height * 0.34) intruders += 1;
+      }
+      return dy < 6 && intruders === 0 && preview === id ? id : '';
+  });
+}
+
+async function expectWheelSettled(page: Page) {
+  await expect.poll(async () => {
+    const spinning = await page.locator('[data-font-wheel]').getAttribute('data-spinning');
+    const current = await wheelCenter(page);
+    return spinning === '0' && current ? current : '';
+  }, { timeout: 5000 }).not.toBe('');
+}
+
 async function noOverflow(page: Page) {
   const report = await page.evaluate(() => {
     const root = document.documentElement;
@@ -153,17 +188,23 @@ test('iPhone flow keeps addresses on the device and builds a letter PDF', async 
     const center = await page.locator('[data-font-wheel]').getAttribute('data-center');
     return font && font === center && font !== beforeFont ? font : '';
   }, { timeout: 4000 }).not.toBe('');
-  await page.waitForTimeout(400);
+  await expectWheelSettled(page);
+  await page.waitForTimeout(280);
   expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
   const landed = await page.locator('[data-preview]').getAttribute('data-font');
-  await spinWheel(page, 360, false);
-  await page.waitForTimeout(450);
+  await spinWheel(page, 280, false);
+  await expectWheelSettled(page);
+  await page.waitForTimeout(280);
   const turned = await page.locator('[data-preview]').getAttribute('data-font');
   expect(turned).not.toBe(landed);
-  await spinWheel(page, -360, false);
-  await page.waitForTimeout(450);
+  await spinWheel(page, -280, false);
+  await expectWheelSettled(page);
+  await page.waitForTimeout(280);
   await expect(page.locator('[data-preview]')).toHaveAttribute('data-font', landed ?? '');
   await page.screenshot({ path: `${ARTIFACTS}/iphone-font-wheel.png` });
+  await spinWheel(page, -224, false);
+  await expectWheelSettled(page);
+  await page.screenshot({ path: `${ARTIFACTS}/iphone-font-wheel-2.png` });
   await page.getByRole('button', { name: 'Burgundy', exact: true }).first().tap();
   const ink = await page.locator('[data-preview] .label-line').first().evaluate((el) => getComputedStyle(el).color);
   expect(ink.replace(/\s/g, '')).toBe('rgb(143,45,58)');
@@ -257,7 +298,19 @@ test('iPad landscape keeps the design step in two columns', async ({ page }, inf
     const center = await page.locator('[data-font-wheel]').getAttribute('data-center');
     return font === center ? font : '';
   }).not.toBe('');
+  await page.waitForTimeout(400);
+  await expectWheelSettled(page);
+  const labelBox = await page.locator('[data-preview]').boundingBox();
+  const dockBox = await page.locator('.dock').boundingBox();
+  const wheelBox = await page.locator('[data-font-wheel]').boundingBox();
+  expect(labelBox && dockBox && wheelBox).toBeTruthy();
+  expect(wheelBox!.y + wheelBox!.height).toBeLessThanOrEqual(labelBox!.y + 1);
+  expect(labelBox!.y + labelBox!.height).toBeLessThanOrEqual(dockBox!.y + 1);
   await page.screenshot({ path: `${ARTIFACTS}/ipad-font-wheel.png` });
+  await spinWheel(page, -240, false);
+  await page.waitForTimeout(450);
+  await expectWheelSettled(page);
+  await page.screenshot({ path: `${ARTIFACTS}/ipad-font-wheel-2.png` });
   const columns = await page.locator('.design').evaluate((el) => getComputedStyle(el).gridTemplateColumns);
   expect(columns.split(' ').filter(Boolean).length).toBeGreaterThanOrEqual(2);
   await noOverflow(page);

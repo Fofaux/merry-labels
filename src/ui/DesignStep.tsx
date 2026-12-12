@@ -146,7 +146,7 @@ export function DesignStep({
           </button>
         </div>
       </div>
-      <div>
+      <div className="design-lines">
         <fieldset>
           <legend>Lines</legend>
           <div className="stack">

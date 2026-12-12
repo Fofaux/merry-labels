@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { FontMeta } from '../fontCatalog';
 
-const RADIUS = 168;
-const DRAG_PX = 0.34;
+const SLOT = 56;
+const ITEM_H = 44;
 
 type Props = {
   fonts: FontMeta[];
@@ -13,8 +13,8 @@ type Props = {
 export function FontWheel({ fonts, value, onChange }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const rotorRef = useRef<HTMLDivElement>(null);
-  const angleRef = useRef(0);
-  const indexRef = useRef(0);
+  const posRef = useRef(0);
+  const indexRef = useRef(-1);
   const dragRef = useRef<{ y: number; t: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
   const velRef = useRef(0);
@@ -25,44 +25,52 @@ export function FontWheel({ fonts, value, onChange }: Props) {
   const fontsRef = useRef(fonts);
   fontsRef.current = fonts;
 
-  const step = 360 / Math.max(fonts.length, 1);
+  function count(): number {
+    return Math.max(fontsRef.current.length, 1);
+  }
+
+  function wrap(delta: number): number {
+    const n = count();
+    return delta - n * Math.round(delta / n);
+  }
 
   function paint() {
     const rotor = rotorRef.current;
     if (!rotor) return;
-    rotor.style.transform = `rotateX(${angleRef.current}deg)`;
-    const faces = rotor.children;
-    const n = faces.length;
+    const n = rotor.children.length;
     if (!n) return;
-    const unit = 360 / n;
+    const step = (2 * Math.PI) / n;
+    const reach = SLOT / Math.sin(step);
+    const pos = posRef.current;
     for (let i = 0; i < n; i += 1) {
-      let delta = i * unit + angleRef.current;
-      delta = ((delta % 360) + 360) % 360;
-      if (delta > 180) delta -= 360;
+      const delta = wrap(i - pos);
+      const rad = delta * step;
+      const y = Math.sin(rad) * reach;
+      const tilt = (delta * 360) / n;
+      const face = rotor.children[i] as HTMLElement;
       const distance = Math.abs(delta);
-      const face = faces[i] as HTMLElement;
-      const onDrum = distance < 88;
-      face.style.opacity = onDrum ? String(Math.max(0.18, 1 - distance / 72)) : '0';
+      const onDrum = Math.abs(tilt) < 72 && distance < n / 2;
+      face.style.transform = `translateY(${y}px) rotateX(${tilt}deg)`;
+      face.style.opacity = onDrum ? String(Math.max(0.2, Math.cos(rad))) : '0';
       face.style.visibility = onDrum ? 'visible' : 'hidden';
     }
   }
 
-  function centerIndex(angle: number): number {
-    const list = fontsRef.current;
-    const n = list.length;
-    if (!n) return 0;
-    const unit = 360 / n;
-    const raw = Math.round(-angle / unit);
-    return ((raw % n) + n) % n;
+  function centerIndex(pos: number): number {
+    const n = count();
+    return ((Math.round(pos) % n) + n) % n;
   }
 
   function publish(index: number) {
     const list = fontsRef.current;
     if (!list.length || index === indexRef.current) return;
     indexRef.current = index;
-    const id = list[index].id;
-    rootRef.current?.setAttribute('data-center', id);
-    onChangeRef.current(id);
+    rootRef.current?.setAttribute('data-center', list[index].id);
+    onChangeRef.current(list[index].id);
+  }
+
+  function mark(spinning: boolean) {
+    rootRef.current?.setAttribute('data-spinning', spinning ? '1' : '0');
   }
 
   function stop() {
@@ -74,17 +82,24 @@ export function FontWheel({ fonts, value, onChange }: Props) {
   function settle(target: number) {
     stop();
     busyRef.current = true;
-    const from = angleRef.current;
+    mark(true);
+    const from = posRef.current;
     const start = performance.now();
     const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 220;
     const tick = (now: number) => {
       const t = duration === 0 ? 1 : Math.min(1, (now - start) / duration);
       const eased = 1 - (1 - t) ** 3;
-      angleRef.current = from + (target - from) * eased;
+      posRef.current = from + (target - from) * eased;
       paint();
-      publish(centerIndex(angleRef.current));
+      publish(centerIndex(posRef.current));
       if (t < 1) rafRef.current = requestAnimationFrame(tick);
-      else busyRef.current = false;
+      else {
+        posRef.current = target;
+        paint();
+        publish(centerIndex(target));
+        busyRef.current = false;
+        mark(false);
+      }
     };
     rafRef.current = requestAnimationFrame(tick);
   }
@@ -93,39 +108,62 @@ export function FontWheel({ fonts, value, onChange }: Props) {
     stop();
     busyRef.current = true;
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduce) {
-      settle(Math.round(angleRef.current / step) * step);
+    if (reduce || Math.abs(velocity) < 0.012) {
+      settle(Math.round(posRef.current));
       return;
     }
     const tick = () => {
-      angleRef.current += velocity;
-      velocity *= 0.88;
+      posRef.current += velocity;
+      velocity *= 0.9;
       paint();
-      publish(centerIndex(angleRef.current));
-      if (Math.abs(velocity) > 0.18) rafRef.current = requestAnimationFrame(tick);
-      else settle(Math.round(angleRef.current / step) * step);
+      publish(centerIndex(posRef.current));
+      if (Math.abs(velocity) > 0.01) rafRef.current = requestAnimationFrame(tick);
+      else settle(Math.round(posRef.current));
     };
     rafRef.current = requestAnimationFrame(tick);
   }
 
-  function angleFor(index: number): number {
-    const base = -index * step;
-    const turns = Math.round((angleRef.current - base) / 360);
-    return base + turns * 360;
-  }
-
-  useEffect(() => {
-    const list = fonts;
+  function syncToValue() {
+    const list = fontsRef.current;
     if (!list.length) return;
+    if (dragRef.current || busyRef.current) {
+      paint();
+      return;
+    }
     const found = list.findIndex((font) => font.id === value);
     const index = found < 0 ? 0 : found;
-    if (dragRef.current || busyRef.current) return;
-    if (index === indexRef.current && rootRef.current?.getAttribute('data-center') === list[index].id) return;
-    angleRef.current = -index * (360 / list.length);
-    indexRef.current = index;
+    const already = index === indexRef.current && rootRef.current?.getAttribute('data-center') === list[index].id;
+    if (!already) {
+      posRef.current = index;
+      indexRef.current = index;
+      rootRef.current?.setAttribute('data-center', list[index].id);
+    }
     paint();
-    rootRef.current?.setAttribute('data-center', list[index].id);
+  }
+
+  useLayoutEffect(() => {
+    syncToValue();
   }, [value, fonts]);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const redo = () => paint();
+    const observer = new ResizeObserver(redo);
+    observer.observe(root);
+    window.addEventListener('resize', redo);
+    window.addEventListener('orientationchange', redo);
+    let cancel = false;
+    document.fonts?.ready.then(() => {
+      if (!cancel) redo();
+    });
+    return () => {
+      cancel = true;
+      observer.disconnect();
+      window.removeEventListener('resize', redo);
+      window.removeEventListener('orientationchange', redo);
+    };
+  }, [fonts]);
 
   useEffect(() => () => stop(), []);
 
@@ -134,7 +172,7 @@ export function FontWheel({ fonts, value, onChange }: Props) {
       className="drum"
       ref={rootRef}
       data-font-wheel=""
-      data-center={fonts[indexRef.current]?.id ?? value}
+      data-center={fonts[Math.max(indexRef.current, 0)]?.id ?? value}
       tabIndex={0}
       role="listbox"
       aria-label="Font wheel"
@@ -145,12 +183,12 @@ export function FontWheel({ fonts, value, onChange }: Props) {
         if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
         event.preventDefault();
         const delta = event.key === 'ArrowDown' ? 1 : -1;
-        const next = (centerIndex(angleRef.current) + delta + list.length) % list.length;
-        settle(angleFor(next));
+        settle(Math.round(posRef.current) + delta);
       }}
       onPointerDown={(event) => {
         if (event.button !== 0 && event.pointerType === 'mouse') return;
         stop();
+        mark(true);
         dragRef.current = { y: event.clientY, t: performance.now(), moved: false };
         velRef.current = 0;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -162,12 +200,12 @@ export function FontWheel({ fonts, value, onChange }: Props) {
         if (Math.abs(dy) > 3) drag.moved = true;
         const now = performance.now();
         const dt = Math.max(8, now - drag.t);
-        velRef.current = (dy / dt) * 16 * DRAG_PX;
-        angleRef.current += dy * DRAG_PX;
+        velRef.current = -(dy / dt) * 16 / SLOT;
+        posRef.current -= dy / SLOT;
         drag.y = event.clientY;
         drag.t = now;
         paint();
-        publish(centerIndex(angleRef.current));
+        publish(centerIndex(posRef.current));
         if (event.cancelable) event.preventDefault();
       }}
       onPointerUp={(event) => {
@@ -178,16 +216,19 @@ export function FontWheel({ fonts, value, onChange }: Props) {
         if (event.currentTarget.hasPointerCapture(event.pointerId)) {
           event.currentTarget.releasePointerCapture(event.pointerId);
         }
-        if (!drag.moved) return;
+        if (!drag.moved) {
+          mark(false);
+          return;
+        }
         coast(velRef.current);
       }}
       onPointerCancel={() => {
         dragRef.current = null;
-        settle(Math.round(angleRef.current / step) * step);
+        settle(Math.round(posRef.current));
       }}
     >
       <div className="drum-rotor" ref={rotorRef}>
-        {fonts.map((font, index) => (
+        {fonts.map((font) => (
           <button
             key={font.id}
             type="button"
@@ -195,16 +236,18 @@ export function FontWheel({ fonts, value, onChange }: Props) {
             className="drum-face"
             role="option"
             aria-selected={font.id === value}
-            style={{
-              fontFamily: font.cssFamily,
-              transform: `rotateX(${index * step}deg) translateZ(${RADIUS}px)`,
-            }}
+            style={{ fontFamily: font.cssFamily, height: ITEM_H, marginTop: -ITEM_H / 2 }}
             onClick={() => {
               if (suppressClick.current) {
                 suppressClick.current = false;
                 return;
               }
-              settle(angleFor(index));
+              const index = fontsRef.current.findIndex((item) => item.id === font.id);
+              if (index < 0) return;
+              const n = fontsRef.current.length;
+              let delta = index - posRef.current;
+              delta -= n * Math.round(delta / n);
+              settle(posRef.current + delta);
             }}
           >
             {font.label}

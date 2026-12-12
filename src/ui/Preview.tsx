@@ -25,9 +25,10 @@ export function LabelPreview({
     const measure = () => {
       const max = el.clientWidth;
       const ratio = template.heightIn / template.widthIn;
-      const maxH = Math.min(window.innerHeight * 0.4, 460);
+      const flexing = Number.parseFloat(getComputedStyle(el).flexGrow) > 0 && el.clientHeight > 90;
+      const maxH = flexing ? Math.max(72, el.clientHeight - 36) : Math.min(window.innerHeight * 0.34, 300);
       const fromHeight = maxH / ratio;
-      setWidth(Math.max(140, Math.min(max, fromHeight)));
+      setWidth(Math.max(120, Math.min(max, fromHeight)));
     };
     measure();
     const observer = new ResizeObserver(measure);
