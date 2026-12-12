@@ -237,16 +237,19 @@ export function sizeLine(template: Template): string {
   return `${template.sizeLabel} (${formatMm(template.heightIn)} × ${formatMm(template.widthIn)} mm)`;
 }
 
+export function productNumbers(template: Template): string[] {
+  return [template.id, ...template.aliases];
+}
+
 export function searchTemplates(query: string, category: Category | 'All'): Template[] {
   const q = query.trim().toLowerCase();
-  const compact = q.replace(/[^a-z0-9]+/g, '');
+  const digits = q.replace(/\D/g, '');
   return TEMPLATES.filter((template) => {
-    if (category !== 'All' && template.category !== category) return false;
-    if (!q) return true;
-    const hay = [template.id, template.name, template.category, template.blurb, template.sizeLabel, ...template.aliases]
-      .join(' ')
-      .toLowerCase();
-    return hay.includes(q) || hay.replace(/[^a-z0-9]+/g, '').includes(compact);
+    if (!q) return category === 'All' || template.category === category;
+    const numbers = productNumbers(template);
+    if (digits.length >= 2 && numbers.some((number) => number.includes(digits))) return true;
+    const hay = [template.name, template.category, template.blurb, template.sizeLabel, ...numbers].join(' ').toLowerCase();
+    return hay.includes(q);
   });
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { loadFontsFromWeb } from './fonts';
+import { ensureFont } from './fonts';
 import { defaultLayout, guessLines, isBlankRecord, linesCompatible } from './lines';
 import { loadSampleWorkbook, parseSpreadsheet, type ParsedBook } from './parseSheet';
 import { buildAlignmentPdf } from './pdf';
@@ -36,7 +36,7 @@ export function App() {
   const [startAt, setStartAt] = useState(1);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-  const [fontsReady, setFontsReady] = useState(false);
+  const [fontsReady, setFontsReady] = useState(0);
   const [fontError, setFontError] = useState('');
   const [testBusy, setTestBusy] = useState(false);
   const [testPdf, setTestPdf] = useState<{ url: string; name: string } | null>(null);
@@ -50,13 +50,23 @@ export function App() {
 
   useEffect(() => {
     let cancel = false;
-    loadFontsFromWeb()
-      .then(() => { if (!cancel) setFontsReady(true); })
-      .catch((err: unknown) => {
-        if (!cancel) setFontError(err instanceof Error ? err.message : 'The typefaces didn’t load.');
-      });
-    return () => { cancel = true; };
-  }, []);
+    const ids = new Set<string>([layout.fontId]);
+    for (const line of layout.lines) {
+      if (line.fontId) ids.add(line.fontId);
+    }
+    // Wait out a spin so measuring every face that passes the center does not hitch the drum.
+    const timer = window.setTimeout(() => {
+      Promise.all([...ids].map((id) => ensureFont(id)))
+        .then(() => { if (!cancel) setFontsReady((ready) => ready + 1); })
+        .catch((err: unknown) => {
+          if (!cancel) setFontError(err instanceof Error ? err.message : 'The typefaces didn’t load.');
+        });
+    }, 160);
+    return () => {
+      cancel = true;
+      window.clearTimeout(timer);
+    };
+  }, [layout.fontId, layout.lines]);
 
   useEffect(() => () => {
     if (testPdf) URL.revokeObjectURL(testPdf.url);

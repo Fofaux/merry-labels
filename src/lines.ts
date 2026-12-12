@@ -63,8 +63,20 @@ function text(value: string): Token {
   return { type: 'text', value };
 }
 
+export const DEFAULT_INK = '#241c16';
+
+export const INK_SWATCHES: Array<{ name: string; hex: string }> = [
+  { name: 'Black', hex: '#241c16' },
+  { name: 'Dark gray', hex: '#5c534c' },
+  { name: 'Navy', hex: '#1c3a5f' },
+  { name: 'Dark green', hex: '#1e4d3a' },
+  { name: 'Burgundy', hex: '#8f2d3a' },
+  { name: 'Red', hex: '#c0392b' },
+  { name: 'Gold', hex: '#8a6232' },
+];
+
 function makeLine(tokens: Token[], bold = false): LabelLine {
-  return { id: uid(), tokens, bold, italic: false };
+  return { id: uid(), tokens, bold, italic: false, color: DEFAULT_INK };
 }
 
 function findHeader(headers: string[], pattern: RegExp): string | undefined {

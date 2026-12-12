@@ -10,6 +10,8 @@ export type FittedLine = {
   fontSize: number;
   bold: boolean;
   italic: boolean;
+  color: string;
+  fontId: string;
 };
 
 export type FittedLabel = {
@@ -44,9 +46,14 @@ export function fitLabel(options: {
   template: Template;
   layout: Layout;
   record: Record<string, string>;
-  faces: Record<Face, PDFFont>;
+  faces?: Record<Face, PDFFont>;
+  facesById?: Record<string, Record<Face, PDFFont>>;
 }): FittedLabel {
-  const { template, layout, record, faces } = options;
+  const { template, layout, record } = options;
+  const facesFor = (fontId: string | undefined) => {
+    const id = fontId || layout.fontId;
+    return options.facesById?.[id] ?? options.faces;
+  };
   const box = contentBox(template, layout.paddingIn);
   let boxH = box.height;
   let iconPt = 0;
@@ -67,7 +74,11 @@ export function fitLabel(options: {
   }
 
   const requested = layout.fontSize;
-  const widthAt = (index: number, size: number) => faceFor(faces, rendered[index].line).widthOfTextAtSize(rendered[index].text, size);
+  const widthAt = (index: number, size: number) => {
+    const face = facesFor(rendered[index].line.fontId);
+    if (!face) return size * rendered[index].text.length * 0.5;
+    return faceFor(face, rendered[index].line).widthOfTextAtSize(rendered[index].text, size);
+  };
 
   let sizes = rendered.map(() => requested);
   for (let i = 0; i < sizes.length; i += 1) {
@@ -108,6 +119,8 @@ export function fitLabel(options: {
       fontSize: sizes[index],
       bold: item.line.bold,
       italic: item.line.italic,
+      color: item.line.color || '#241c16',
+      fontId: item.line.fontId || layout.fontId,
     })),
     shrunk,
     tight,

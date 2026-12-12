@@ -1,8 +1,38 @@
 import { mkdirSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { devices, expect, test, type Page } from '@playwright/test';
 import { PDFDocument } from 'pdf-lib';
 
 const ARTIFACTS = '/opt/cursor/artifacts';
+
+async function spinWheel(page: Page, deltaY: number, flick: boolean): Promise<string | null> {
+  return page.locator('[data-font-wheel]').evaluate((el, opts) => {
+    const rect = el.getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    let y = rect.top + rect.height / 2;
+    const fire = (type: string, clientY: number) => {
+      el.dispatchEvent(new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 7,
+        pointerType: 'touch',
+        isPrimary: true,
+        clientX: x,
+        clientY,
+        button: 0,
+        buttons: type === 'pointerup' ? 0 : 1,
+      }));
+    };
+    fire('pointerdown', y);
+    const steps = 10;
+    for (let i = 1; i <= steps; i += 1) {
+      y += opts.deltaY / steps;
+      fire('pointermove', y);
+    }
+    if (!opts.flick) fire('pointermove', y);
+    fire('pointerup', y);
+    return el.getAttribute('data-center');
+  }, { deltaY, flick });
+}
 
 async function noOverflow(page: Page) {
   const report = await page.evaluate(() => {
@@ -63,7 +93,20 @@ test('iPhone flow keeps addresses on the device and builds a letter PDF', async 
   expect(searchSize).toBeGreaterThanOrEqual(16);
   await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
 
-  await page.getByRole('searchbox').fill('return');
+  const search = page.getByRole('searchbox', { name: 'Search label types' });
+  await search.fill('8160');
+  await expect(page.getByRole('button', { name: /8160/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /5163/ })).toHaveCount(0);
+  await search.evaluate((el) => {
+    const input = el as HTMLInputElement;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    setter?.call(input, '18160');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await expect(page.getByRole('button', { name: /18160/ })).toBeVisible();
+  await search.fill('shipping');
+  await expect(page.getByRole('button', { name: /5163/ })).toBeVisible();
+  await search.fill('return');
   await expect(page.getByRole('button', { name: /5167/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /5195/ })).toBeVisible();
   await expect(page.getByRole('button', { name: /^5160/ })).toHaveCount(0);
@@ -96,6 +139,34 @@ test('iPhone flow keeps addresses on the device and builds a letter PDF', async 
   await page.getByRole('button', { name: 'Continue' }).tap();
 
   await expect(page.locator('[data-preview]')).toContainText('Jane Doe', { timeout: 15000 });
+  const wheel = page.locator('[data-font-wheel]');
+  await expect(wheel).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Every line' })).toHaveAttribute('aria-pressed', 'true');
+  expect(await wheel.evaluate((el) => getComputedStyle(el).touchAction)).toBe('none');
+  expect(await wheel.locator('.drum-face').first().evaluate((el) => getComputedStyle(el).touchAction)).toBe('none');
+  const beforeFont = await page.locator('[data-preview]').getAttribute('data-font');
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  const atRelease = await spinWheel(page, -280, true);
+  await expect.poll(async () => page.locator('[data-preview]').getAttribute('data-font'), { timeout: 4000 }).not.toBe(atRelease);
+  await expect.poll(async () => {
+    const font = await page.locator('[data-preview]').getAttribute('data-font');
+    const center = await page.locator('[data-font-wheel]').getAttribute('data-center');
+    return font && font === center && font !== beforeFont ? font : '';
+  }, { timeout: 4000 }).not.toBe('');
+  await page.waitForTimeout(400);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+  const landed = await page.locator('[data-preview]').getAttribute('data-font');
+  await spinWheel(page, 360, false);
+  await page.waitForTimeout(450);
+  const turned = await page.locator('[data-preview]').getAttribute('data-font');
+  expect(turned).not.toBe(landed);
+  await spinWheel(page, -360, false);
+  await page.waitForTimeout(450);
+  await expect(page.locator('[data-preview]')).toHaveAttribute('data-font', landed ?? '');
+  await page.screenshot({ path: `${ARTIFACTS}/iphone-font-wheel.png` });
+  await page.getByRole('button', { name: 'Burgundy', exact: true }).first().tap();
+  const ink = await page.locator('[data-preview] .label-line').first().evaluate((el) => getComputedStyle(el).color);
+  expect(ink.replace(/\s/g, '')).toBe('rgb(143,45,58)');
   await expect(page.locator('[data-preview]')).toContainText('Apt 4');
   await expect(page.locator('[data-preview]')).toContainText('02134');
   await page.getByRole('button', { name: 'Add a line' }).tap();
@@ -175,8 +246,49 @@ test('iPad landscape keeps the design step in two columns', async ({ page }, inf
   await page.getByRole('button', { name: 'Try with sample data' }).tap();
   await page.getByRole('button', { name: 'Continue' }).tap();
   await expect(page.locator('[data-preview]')).toContainText('Jane Doe', { timeout: 15000 });
+  const padWheel = page.locator('[data-font-wheel]');
+  await expect(padWheel).toBeVisible();
+  const padBefore = await page.locator('[data-preview]').getAttribute('data-font');
+  const released = await spinWheel(page, 260, true);
+  await expect.poll(async () => page.locator('[data-preview]').getAttribute('data-font'), { timeout: 4000 }).not.toBe(released);
+  await expect.poll(async () => page.locator('[data-preview]').getAttribute('data-font')).not.toBe(padBefore);
+  await expect.poll(async () => {
+    const font = await page.locator('[data-preview]').getAttribute('data-font');
+    const center = await page.locator('[data-font-wheel]').getAttribute('data-center');
+    return font === center ? font : '';
+  }).not.toBe('');
+  await page.screenshot({ path: `${ARTIFACTS}/ipad-font-wheel.png` });
   const columns = await page.locator('.design').evaluate((el) => getComputedStyle(el).gridTemplateColumns);
   expect(columns.split(' ').filter(Boolean).length).toBeGreaterThanOrEqual(2);
   await noOverflow(page);
   await page.screenshot({ path: `${ARTIFACTS}/ipad-design.png` });
+});
+
+test('records a finger spin of the font wheel', async ({ browser }, info) => {
+  test.skip(info.project.name !== 'iphone', 'iPhone recording');
+  const context = await browser.newContext({
+    ...devices['iPhone 13'],
+    baseURL: 'http://127.0.0.1:4173',
+    recordVideo: { dir: ARTIFACTS, size: { width: 390, height: 844 } },
+  });
+  const page = await context.newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continue' }).tap();
+  await page.getByRole('button', { name: 'Try with sample data' }).tap();
+  await page.getByRole('button', { name: 'Continue' }).tap();
+  const wheel = page.locator('[data-font-wheel]');
+  await expect(wheel).toBeVisible({ timeout: 15000 });
+  const before = await page.locator('[data-preview]').getAttribute('data-font');
+  const released = await spinWheel(page, -320, true);
+  await expect.poll(async () => page.locator('[data-preview]').getAttribute('data-font'), { timeout: 4000 }).not.toBe(released);
+  await expect.poll(async () => page.locator('[data-preview]').getAttribute('data-font')).not.toBe(before);
+  await expect.poll(async () => {
+    const font = await page.locator('[data-preview]').getAttribute('data-font');
+    const center = await page.locator('[data-font-wheel]').getAttribute('data-center');
+    return font === center ? font : '';
+  }).not.toBe('');
+  await page.screenshot({ path: `${ARTIFACTS}/iphone-font-wheel-landed.png` });
+  const video = page.video();
+  await context.close();
+  if (video) await video.saveAs(`${ARTIFACTS}/font-wheel-iphone.webm`);
 });

@@ -1,12 +1,27 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { ICON_GAP_PT, blockHeight, contentBox, faceFor, fitLabel } from './fit';
-import { registerFontkit, requireFonts } from './fonts';
+import { ensureFont, getFontBytes, registerFontkit } from './fonts';
 import { MARK_HEX, markShapes, type MarkFill } from './marks';
 import { PAGE_HEIGHT, PAGE_WIDTH, bottomMarginIn, labelBoxPoints, placements } from './place';
 import { perSheet, type Template } from './templates';
 import type { Face, Layout, MarkId } from './types';
 
 const INK = rgb(0.14, 0.1, 0.08);
+
+function inkColor(hex: string) {
+  const match = /^#?([0-9a-fA-F]{6})$/.exec(hex.trim());
+  if (!match) return INK;
+  const value = parseInt(match[1], 16);
+  return rgb(((value >> 16) & 255) / 255, ((value >> 8) & 255) / 255, (value & 255) / 255);
+}
+
+function fontsUsed(layout: Layout): string[] {
+  const ids = new Set<string>([layout.fontId]);
+  for (const line of layout.lines) {
+    if (line.fontId) ids.add(line.fontId);
+  }
+  return [...ids];
+}
 const GUIDE = rgb(0.25, 0.22, 0.2);
 
 function pdfColor(fill: MarkFill) {
@@ -46,19 +61,24 @@ export async function buildLabelsPdf(options: {
   const chosen = selectedRecords(options.records, options.included);
   if (chosen.length === 0) throw new Error('Choose at least one address.');
 
-  const library = requireFonts().library[options.layout.fontId];
+  const ids = fontsUsed(options.layout);
+  await Promise.all(ids.map((id) => ensureFont(id)));
   const doc = await PDFDocument.create();
   registerFontkit(doc);
   doc.setTitle(`Merry Labels ${options.template.id}`);
   doc.setCreator('Merry Labels');
   doc.setProducer('Merry Labels');
 
-  const faces: Record<Face, PDFFont> = {
-    regular: await doc.embedFont(library.regular),
-    bold: await doc.embedFont(library.bold),
-    italic: await doc.embedFont(library.italic),
-    boldItalic: await doc.embedFont(library.boldItalic),
-  };
+  const facesById: Record<string, Record<Face, PDFFont>> = {};
+  for (const id of ids) {
+    const library = getFontBytes(id);
+    facesById[id] = {
+      regular: await doc.embedFont(library.regular),
+      bold: await doc.embedFont(library.bold),
+      italic: await doc.embedFont(library.italic),
+      boldItalic: await doc.embedFont(library.boldItalic),
+    };
+  }
 
   const slots = placements(chosen.length, perSheet(options.template), options.startAt);
   const pages: PDFPage[] = [];
@@ -86,7 +106,7 @@ export async function buildLabelsPdf(options: {
         borderColor: GUIDE,
       });
     }
-    drawRecord(page, options.template, options.layout, record, faces, box);
+    drawRecord(page, options.template, options.layout, record, facesById, box);
   });
 
   if (pages.length === 0) ensurePage(0);
@@ -99,10 +119,10 @@ function drawRecord(
   template: Template,
   layout: Layout,
   record: Record<string, string>,
-  faces: Record<Face, PDFFont>,
+  facesById: Record<string, Record<Face, PDFFont>>,
   box: { x: number; y: number; width: number; height: number },
 ): void {
-  const fitted = fitLabel({ template, layout, record, faces });
+  const fitted = fitLabel({ template, layout, record, facesById });
   const content = contentBox(template, layout.paddingIn);
   const contentLeft = box.x + content.pad;
   const contentTop = box.y + box.height - content.pad;
@@ -126,7 +146,7 @@ function drawRecord(
 
   let cursor = stackTop - iconBlock;
   for (const line of fitted.lines) {
-    const face = faceFor(faces, line);
+    const face = faceFor(facesById[line.fontId] ?? facesById[layout.fontId], line);
     const lineBox = line.fontSize * layout.lineSpacing;
     const ascent = face.heightAtSize(line.fontSize, { descender: false });
     const em = face.heightAtSize(line.fontSize);
@@ -137,7 +157,7 @@ function drawRecord(
     if (layout.align === 'center') x = contentLeft + (contentW - width) / 2;
     if (layout.align === 'right') x = contentLeft + contentW - width;
     try {
-      page.drawText(line.text, { x, y: baseline, size: line.fontSize, font: face, color: INK });
+      page.drawText(line.text, { x, y: baseline, size: line.fontSize, font: face, color: inkColor(line.color) });
     } catch {
       // A character this typeface can’t draw is skipped rather than failing the sheet.
     }

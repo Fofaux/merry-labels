@@ -1,5 +1,7 @@
 node_modules
 dist
+public/fontpack.bin
+public/fontpack.json
 test-results
 playwright-report
 blob-report

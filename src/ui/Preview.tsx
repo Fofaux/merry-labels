@@ -1,24 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FittedLabel } from '../fit';
+import { getFontMeta } from '../fonts';
 import { MARK_HEX, markShapes } from '../marks';
 import type { Template } from '../templates';
-import type { FontId, Layout } from '../types';
-
-const FONT_CLASS: Record<FontId, string> = {
-  nunito: 'font-nunito',
-  franklin: 'font-franklin',
-  baskerville: 'font-baskerville',
-  caveat: 'font-caveat',
-};
+import type { Layout } from '../types';
 
 export function LabelPreview({
   template,
   layout,
   fitted,
+  fallback,
 }: {
   template: Template;
   layout: Layout;
   fitted: FittedLabel | null;
+  fallback?: Array<{ text: string; bold: boolean; italic: boolean; color: string; fontId: string }>;
 }) {
   const frameRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(280);
@@ -52,10 +48,11 @@ export function LabelPreview({
   return (
     <div className="preview-frame" ref={frameRef}>
       <div
-        className={`label-sheet ${FONT_CLASS[layout.fontId]}`}
+        className="label-sheet"
         data-preview
+        data-font={layout.fontId}
         aria-label={spoken}
-        style={{ width, height }}
+        style={{ width, height, fontFamily: getFontMeta(layout.fontId).cssFamily }}
       >
         <div className="label-inner" style={{ padding: pad, textAlign: layout.align, justifyContent: justify }}>
           {fitted?.icon && fitted.icon !== 'none' && fitted.iconPt > 0 && (
@@ -72,21 +69,29 @@ export function LabelPreview({
               ))}
             </svg>
           )}
-          {fitted == null && <div className="label-line">Getting type ready…</div>}
-          {fitted?.lines.map((line) => (
+          {(fitted?.lines ?? fallback ?? []).map((line, index) => {
+            const live = fallback?.[index];
+            const fontId = live?.fontId || line.fontId || layout.fontId;
+            const color = live?.color || line.color;
+            const sizePt = 'fontSize' in line && typeof line.fontSize === 'number' ? line.fontSize : layout.fontSize;
+            return (
             <div
-              key={`${line.text}-${line.fontSize}`}
+              key={`${index}-${line.text}`}
               className="label-line"
               style={{
-                fontSize: `${(line.fontSize / 72) * pxPerIn}px`,
-                fontWeight: line.bold ? 700 : 400,
-                fontStyle: line.italic ? 'italic' : 'normal',
+                fontFamily: getFontMeta(fontId).cssFamily,
+                fontSize: `${(sizePt / 72) * pxPerIn}px`,
+                fontWeight: (live?.bold ?? line.bold) ? 700 : 400,
+                fontStyle: (live?.italic ?? line.italic) ? 'italic' : 'normal',
                 lineHeight: layout.lineSpacing,
+                color,
               }}
             >
               {line.text}
             </div>
-          ))}
+            );
+          })}
+          {fitted == null && !fallback?.length && <div className="label-line">Getting type ready…</div>}
           {fitted && fitted.lines.length === 0 && <div className="label-line muted">Nothing on this label</div>}
         </div>
       </div>

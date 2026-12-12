@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CATEGORIES, perSheet, searchTemplates, sizeLine, type Category, type Template } from '../templates';
+import { CATEGORIES, perSheet, productNumbers, searchTemplates, sizeLine, type Category, type Template } from '../templates';
 
 export function SheetStep({
   template,
@@ -22,15 +22,22 @@ export function SheetStep({
       <p className="intro">Match the number on the box. Every sheet here is US Letter.</p>
       <div className="search">
         <input
-          type="search"
+          type="text"
+          inputMode="search"
+          role="searchbox"
           enterKeyHint="search"
+          autoComplete="off"
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck={false}
-          placeholder="Search 5160, return, badge…"
+          placeholder="Search 8160, shipping, return…"
           aria-label="Search label types"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onInput={(event) => {
+            const next = event.currentTarget.value;
+            setQuery(next);
+            if (next.trim()) setCategory('All');
+          }}
         />
         {query && (
           <button type="button" aria-label="Clear search" onClick={() => setQuery('')}>
@@ -46,24 +53,20 @@ export function SheetStep({
         ))}
       </div>
       <div className="stack">
-        {results.length === 0 && <p>No label matches that. Try 5160, return, or badge.</p>}
+        <p className="meta" role="status">{results.length} {results.length === 1 ? 'sheet' : 'sheets'}</p>
+        {results.length === 0 && <p>No label matches that. Try 8160, shipping, or return.</p>}
         {results.map((item) => {
           const selected = item.id === template.id;
+          const numbers = productNumbers(item);
           return (
             <button key={item.id} type="button" className="template" aria-pressed={selected} onClick={() => onSelect(item.id)}>
               <div className="sku">
-                <strong>{item.id}</strong>
-                <span>{item.category}</span>
+                <strong>{numbers.join(' · ')}</strong>
               </div>
               <div>{item.blurb}</div>
               <div className="size">{sizeLine(item)}</div>
-              <div className="meta">{perSheet(item)} on a sheet · {item.columns} across · {item.rows} down</div>
-              {selected && (
-                <>
-                  <p className="layout-plain">{item.layoutPlain}</p>
-                  {item.aliases.length > 0 && <p className="also">Same sheet: {item.aliases.join(', ')}</p>}
-                </>
-              )}
+              <div className="meta">{item.category} · {perSheet(item)} on a sheet · {item.columns} across · {item.rows} down</div>
+              {selected && <p className="layout-plain">{item.layoutPlain}</p>}
             </button>
           );
         })}

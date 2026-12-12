@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fitLabel } from '../fit';
-import { requireFonts } from '../fonts';
+import { getFaces } from '../fonts';
 import { isBlankRecord, recordSummary } from '../lines';
 import { buildAlignmentPdf, buildLabelsPdf } from '../pdf';
 import { sheetCount } from '../place';
@@ -25,7 +25,7 @@ export function PrintStep({
   setIncluded: (update: (current: boolean[]) => boolean[]) => void;
   startAt: number;
   setStartAt: (value: number) => void;
-  fontsReady: boolean;
+  fontsReady: number;
 }) {
   const [query, setQuery] = useState('');
   const [showGrid, setShowGrid] = useState(false);
@@ -58,12 +58,14 @@ export function PrintStep({
   const warning = useMemo(() => {
     if (!fontsReady) return { shrunk: 0, tight: 0 };
     try {
-      const faces = requireFonts().faces[layout.fontId];
+      const ids = new Set<string>([layout.fontId]);
+      for (const line of layout.lines) if (line.fontId) ids.add(line.fontId);
+      const facesById = Object.fromEntries([...ids].map((id) => [id, getFaces(id)]));
       let shrunk = 0;
       let tight = 0;
       records.forEach((record, index) => {
         if (!included[index]) return;
-        const fit = fitLabel({ template, layout, record, faces });
+        const fit = fitLabel({ template, layout, record, facesById });
         if (fit.tight) tight += 1;
         else if (fit.shrunk) shrunk += 1;
       });

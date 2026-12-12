@@ -1,5 +1,6 @@
 import { PDFDocument, type PDFFont } from 'pdf-lib';
 import * as fontkitNamespace from '@pdf-lib/fontkit';
+import { FONT_CATALOG, type FontMeta } from './fontCatalog';
 import type { Face, FontId } from './types';
 
 type FontkitLike = { create: (data: Uint8Array | ArrayBuffer) => unknown };
@@ -15,121 +16,152 @@ export function registerFontkit(doc: PDFDocument): void {
   doc.registerFontkit(resolveFontkit() as unknown as NonNullable<Parameters<PDFDocument['registerFontkit']>[0]>);
 }
 
-export const FONT_IDS: FontId[] = ['nunito', 'franklin', 'baskerville', 'caveat'];
+export function isFontId(id: string): id is FontId {
+  return FONT_CATALOG.some((font) => font.id === id);
+}
 
-export const FONT_FILES: Record<FontId, Record<Face, string>> = {
-  nunito: {
-    regular: 'nunito-400.ttf',
-    bold: 'nunito-700.ttf',
-    italic: 'nunito-400i.ttf',
-    boldItalic: 'nunito-700i.ttf',
-  },
-  franklin: {
-    regular: 'franklin-400.ttf',
-    bold: 'franklin-700.ttf',
-    italic: 'franklin-400i.ttf',
-    boldItalic: 'franklin-700i.ttf',
-  },
-  baskerville: {
-    regular: 'baskerville-400.ttf',
-    bold: 'baskerville-700.ttf',
-    italic: 'baskerville-400i.ttf',
-    boldItalic: 'baskerville-700.ttf',
-  },
-  caveat: {
-    regular: 'caveat-400.ttf',
-    bold: 'caveat-700.ttf',
-    italic: 'caveat-400.ttf',
-    boldItalic: 'caveat-700.ttf',
-  },
-};
+export function getFontMeta(id: string): FontMeta {
+  return FONT_CATALOG.find((font) => font.id === id) ?? FONT_CATALOG[0];
+}
 
-const WEB_FACES: Array<[family: string, file: string, weight: number, style: 'normal' | 'italic']> = [
-  ['Nunito', 'nunito-400.ttf', 400, 'normal'],
-  ['Nunito', 'nunito-700.ttf', 700, 'normal'],
-  ['Nunito', 'nunito-400i.ttf', 400, 'italic'],
-  ['Nunito', 'nunito-700i.ttf', 700, 'italic'],
-  ['"Libre Franklin"', 'franklin-400.ttf', 400, 'normal'],
-  ['"Libre Franklin"', 'franklin-700.ttf', 700, 'normal'],
-  ['"Libre Franklin"', 'franklin-400i.ttf', 400, 'italic'],
-  ['"Libre Franklin"', 'franklin-700i.ttf', 700, 'italic'],
-  ['"Libre Baskerville"', 'baskerville-400.ttf', 400, 'normal'],
-  ['"Libre Baskerville"', 'baskerville-700.ttf', 700, 'normal'],
-  ['"Libre Baskerville"', 'baskerville-400i.ttf', 400, 'italic'],
-  ['Caveat', 'caveat-400.ttf', 400, 'normal'],
-  ['Caveat', 'caveat-700.ttf', 700, 'normal'],
-];
+type FontPack = { index: Record<string, [number, number]>; bytes: Uint8Array };
 
-/** Face rules use the site base, so GitHub Pages under /merry-labels/ and a root host both work. */
+let packPromise: Promise<FontPack> | null = null;
+
+function loadPack(): Promise<FontPack> {
+  if (!packPromise) {
+    const base = import.meta.env.BASE_URL;
+    packPromise = (async () => {
+      const [indexRes, binRes] = await Promise.all([
+        fetch(`${base}fontpack.json`),
+        fetch(`${base}fontpack.bin`),
+      ]);
+      if (!indexRes.ok || !binRes.ok) throw new Error('The typefaces didn’t load. Check your connection and reopen the app.');
+      const index = await indexRes.json() as Record<string, [number, number]>;
+      const bytes = new Uint8Array(await binRes.arrayBuffer());
+      return { index, bytes };
+    })();
+  }
+  return packPromise;
+}
+
+/** One packed file, then blob faces, so a static host can serve every typeface. */
 export function installFonts(): void {
   if (typeof document === 'undefined') return;
-  const base = import.meta.env.BASE_URL;
-  const css = WEB_FACES.map(([family, file, weight, style]) =>
-    `@font-face{font-family:${family};src:url("${base}fonts/${file}") format("truetype");font-weight:${weight};font-style:${style};font-display:swap;}`,
-  ).join('\n');
-  const styleEl = document.createElement('style');
-  styleEl.setAttribute('data-merry-fonts', '');
-  styleEl.textContent = css;
-  document.head.appendChild(styleEl);
+  if (document.querySelector('style[data-merry-fonts]')) return;
+  void loadPack().then(({ index, bytes }) => {
+    const urls = new Map<string, string>();
+    const urlFor = (name: string) => {
+      const existing = urls.get(name);
+      if (existing) return existing;
+      const span = index[name];
+      if (!span) return '';
+      const copy = new ArrayBuffer(span[1]);
+      new Uint8Array(copy).set(bytes.subarray(span[0], span[0] + span[1]));
+      const blob = new Blob([copy], { type: 'font/ttf' });
+      const url = URL.createObjectURL(blob);
+      urls.set(name, url);
+      return url;
+    };
+    const seen = new Set<string>();
+    const rules: string[] = [];
+    for (const font of FONT_CATALOG) {
+      const family = font.cssFamily.includes(' ') ? `"${font.cssFamily}"` : font.cssFamily;
+      const faces: Array<[string, number, 'normal' | 'italic']> = [
+        [font.regular, 400, 'normal'],
+        [font.bold, 700, 'normal'],
+        [font.italic, 400, 'italic'],
+        [font.boldItalic, 700, 'italic'],
+      ];
+      for (const [file, weight, style] of faces) {
+        const key = `${family}|${weight}|${style}|${file}`;
+        if (seen.has(key)) continue;
+        const url = urlFor(file);
+        if (!url) continue;
+        seen.add(key);
+        rules.push(`@font-face{font-family:${family};src:url("${url}") format("truetype");font-weight:${weight};font-style:${style};font-display:swap;}`);
+      }
+    }
+    const styleEl = document.createElement('style');
+    styleEl.setAttribute('data-merry-fonts', '');
+    styleEl.textContent = rules.join('\n');
+    document.head.appendChild(styleEl);
+  }).catch(() => {
+    packPromise = null;
+  });
 }
-
-export const FONT_LABELS: Record<FontId, string> = {
-  nunito: 'Nunito',
-  franklin: 'Franklin',
-  baskerville: 'Baskerville',
-  caveat: 'Caveat',
-};
 
 export type FontFaces = Record<Face, Uint8Array>;
-export type FontLibrary = Record<FontId, FontFaces>;
-export type PreparedFonts = Record<FontId, Record<Face, PDFFont>>;
 
-type FontState = { library: FontLibrary; faces: PreparedFonts };
+const fileCache = new Map<string, Uint8Array>();
+const byteCache = new Map<string, FontFaces>();
+const faceCache = new Map<string, Record<Face, PDFFont>>();
+const pending = new Map<string, Promise<void>>();
+let measureDoc: PDFDocument | null = null;
 
-let state: FontState | null = null;
-
-export function requireFonts(): FontState {
-  if (!state) throw new Error('The typefaces are still loading.');
-  return state;
-}
-
-export async function loadFontsFromBytes(library: FontLibrary): Promise<void> {
-  const doc = await PDFDocument.create();
-  registerFontkit(doc);
-  const faces = {} as PreparedFonts;
-  for (const id of FONT_IDS) {
-    faces[id] = {
-      regular: await doc.embedFont(library[id].regular, { subset: false }),
-      bold: await doc.embedFont(library[id].bold, { subset: false }),
-      italic: await doc.embedFont(library[id].italic, { subset: false }),
-      boldItalic: await doc.embedFont(library[id].boldItalic, { subset: false }),
-    };
-  }
-  state = { library, faces };
-}
-
-async function fetchFont(name: string, cache: Map<string, Uint8Array>): Promise<Uint8Array> {
-  const cached = cache.get(name);
+async function fetchFontFile(name: string): Promise<Uint8Array> {
+  const cached = fileCache.get(name);
   if (cached) return cached;
-  const base = import.meta.env.BASE_URL;
-  const res = await fetch(`${base}fonts/${name}`);
-  if (!res.ok) throw new Error('The typefaces didn’t load. Check your connection and reopen the app.');
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  cache.set(name, bytes);
+  const { index, bytes } = await loadPack();
+  const span = index[name];
+  if (!span) throw new Error('A typeface didn’t load. Check your connection and reopen the app.');
+  const slice = bytes.slice(span[0], span[0] + span[1]);
+  fileCache.set(name, slice);
+  return slice;
+}
+
+async function embedMeasure(id: string, faces: FontFaces): Promise<void> {
+  byteCache.set(id, faces);
+  if (!measureDoc) {
+    measureDoc = await PDFDocument.create();
+    registerFontkit(measureDoc);
+  }
+  faceCache.set(id, {
+    regular: await measureDoc.embedFont(faces.regular, { subset: false }),
+    bold: await measureDoc.embedFont(faces.bold, { subset: false }),
+    italic: await measureDoc.embedFont(faces.italic, { subset: false }),
+    boldItalic: await measureDoc.embedFont(faces.boldItalic, { subset: false }),
+  });
+}
+
+export async function ensureFont(id: string): Promise<void> {
+  if (faceCache.has(id)) return;
+  const existing = pending.get(id);
+  if (existing) return existing;
+  const job = (async () => {
+    const meta = getFontMeta(id);
+    const regular = await fetchFontFile(meta.regular);
+    const bold = meta.bold === meta.regular ? regular : await fetchFontFile(meta.bold);
+    const italic = meta.italic === meta.regular ? regular : await fetchFontFile(meta.italic);
+    const boldItalic = meta.boldItalic === meta.bold ? bold : meta.boldItalic === meta.regular ? regular : await fetchFontFile(meta.boldItalic);
+    await embedMeasure(id, { regular, bold, italic, boldItalic });
+  })();
+  pending.set(id, job);
+  try {
+    await job;
+  } finally {
+    pending.delete(id);
+  }
+}
+
+export function getFaces(id: string): Record<Face, PDFFont> {
+  const faces = faceCache.get(id);
+  if (!faces) throw new Error('That typeface is still loading.');
+  return faces;
+}
+
+export function getFontBytes(id: string): FontFaces {
+  const bytes = byteCache.get(id);
+  if (!bytes) throw new Error('That typeface is still loading.');
   return bytes;
 }
 
-export async function loadFontsFromWeb(): Promise<void> {
-  const cache = new Map<string, Uint8Array>();
-  const library = {} as FontLibrary;
-  for (const id of FONT_IDS) {
-    const files = FONT_FILES[id];
-    library[id] = {
-      regular: await fetchFont(files.regular, cache),
-      bold: await fetchFont(files.bold, cache),
-      italic: await fetchFont(files.italic, cache),
-      boldItalic: await fetchFont(files.boldItalic, cache),
-    };
+export async function loadFontsFromBytes(library: Record<string, FontFaces>): Promise<void> {
+  for (const [id, faces] of Object.entries(library)) {
+    await embedMeasure(id, faces);
   }
-  await loadFontsFromBytes(library);
+}
+
+export async function loadFontsFromWeb(id: string): Promise<void> {
+  await ensureFont(id);
 }

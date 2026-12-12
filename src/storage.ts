@@ -1,10 +1,9 @@
-import { defaultFontSize, defaultPadding } from './lines';
+import { isFontId } from './fonts';
+import { DEFAULT_INK, defaultFontSize, defaultPadding } from './lines';
 import { getTemplate } from './templates';
-import type { Align, FontId, LabelLine, Layout, MarkId, Token, VAlign } from './types';
+import type { Align, LabelLine, Layout, MarkId, Token, VAlign } from './types';
 
 const KEY = 'merry-labels-v1';
-
-const FONTS: FontId[] = ['nunito', 'franklin', 'baskerville', 'caveat'];
 const ALIGNS: Align[] = ['left', 'center', 'right'];
 const VALIGNS: VAlign[] = ['top', 'middle', 'bottom'];
 const ICONS: MarkId[] = ['none', 'tree', 'star', 'snowflake'];
@@ -25,13 +24,15 @@ function sanitizeLine(value: unknown): LabelLine | null {
     }
   }
   const id = typeof value.id === 'string' && value.id ? value.id.slice(0, 40) : `saved-${tokens.length}-${Math.random().toString(36).slice(2, 6)}`;
-  return { id, tokens, bold: value.bold === true, italic: value.italic === true };
+  const color = typeof value.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.color) ? value.color.toLowerCase() : DEFAULT_INK;
+  const fontId = typeof value.fontId === 'string' && isFontId(value.fontId) ? value.fontId : undefined;
+  return { id, tokens, bold: value.bold === true, italic: value.italic === true, color, fontId };
 }
 
 export function sanitizeLayout(value: unknown, templateId: string): Layout {
   const template = getTemplate(templateId);
   const raw = isRecord(value) ? value : {};
-  const fontId = FONTS.includes(raw.fontId as FontId) ? (raw.fontId as FontId) : 'nunito';
+  const fontId = typeof raw.fontId === 'string' && isFontId(raw.fontId) ? raw.fontId : 'nunito';
   const align = ALIGNS.includes(raw.align as Align) ? (raw.align as Align) : 'left';
   const valign = VALIGNS.includes(raw.valign as VAlign) ? (raw.valign as VAlign) : 'middle';
   const icon = ICONS.includes(raw.icon as MarkId) ? (raw.icon as MarkId) : 'none';

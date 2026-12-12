@@ -10,7 +10,8 @@ import {
   rgb,
 } from 'pdf-lib';
 import { fitLabel } from '../../src/fit';
-import { FONT_FILES, FONT_IDS, loadFontsFromBytes, requireFonts, type FontLibrary } from '../../src/fonts';
+import { FONT_CATALOG } from '../../src/fontCatalog';
+import { getFaces, getFontBytes, loadFontsFromBytes } from '../../src/fonts';
 import { guessLines } from '../../src/lines';
 import { buildAlignmentPdf, buildLabelsPdf } from '../../src/pdf';
 import { getTemplate } from '../../src/templates';
@@ -80,20 +81,22 @@ function rectsIn(text: string, spec: { widthIn: number; heightIn: number }): Rec
   return found;
 }
 
+async function loadFamily(id: string) {
+  const meta = FONT_CATALOG.find((font) => font.id === id);
+  if (!meta) throw new Error(id);
+  const face = async (name: string) => new Uint8Array(await readFile(`public/fonts/${name}`));
+  await loadFontsFromBytes({
+    [id]: {
+      regular: await face(meta.regular),
+      bold: await face(meta.bold),
+      italic: await face(meta.italic),
+      boldItalic: await face(meta.boldItalic),
+    },
+  });
+}
+
 async function loadFonts() {
-  const library = {} as FontLibrary;
-  for (const id of FONT_IDS) {
-    const files = FONT_FILES[id];
-    const face = async (name: string) => new Uint8Array(await readFile(`public/fonts/${name}`));
-    library[id] = {
-      regular: await face(files.regular),
-      bold: await face(files.bold),
-      italic: await face(files.italic),
-      boldItalic: await face(files.boldItalic),
-    };
-  }
-  await loadFontsFromBytes(library);
-  return library;
+  await loadFamily('nunito');
 }
 
 function layoutFor(headers: string[], fontSize = 11): Layout {
@@ -115,7 +118,7 @@ describe('print geometry', () => {
   }, 30000);
 
   it('keeps García and digits in the Nunito subset', () => {
-    const font = create(requireFonts().library.nunito.regular);
+    const font = create(getFontBytes('nunito').regular);
     const glyphs = font.glyphsForString('García 02134, Apt');
     expect(glyphs.some((glyph) => glyph.id === 0)).toBe(false);
   });
@@ -195,7 +198,7 @@ describe('print geometry', () => {
     const template = getTemplate('5160');
     const headers = ['First Name', 'Last Name', 'Address 1', 'Address 2', 'City', 'State', 'ZIP'];
     const layout = layoutFor(headers);
-    const faces = requireFonts().faces.nunito;
+    const faces = getFaces('nunito');
     const long = fitLabel({
       template,
       layout,
@@ -236,6 +239,35 @@ describe('print geometry', () => {
       'Boston, MA 02134',
     ]);
     expect(short.lines.every((line) => line.fontSize === layout.fontSize)).toBe(true);
+  });
+
+  it('embeds a script font and the line color', async () => {
+    await loadFamily('great-vibes');
+    const layout = layoutFor(['Name']);
+    layout.fontId = 'great-vibes';
+    layout.lines[0].color = '#8f2d3a';
+    const bytes = await buildLabelsPdf({
+      template: getTemplate('5160'),
+      records: [{ Name: 'Ada' }],
+      included: [true],
+      layout,
+      startAt: 1,
+    });
+    const text = await pageText(bytes, 0);
+    expect(text).toMatch(/0\.56\d* 0\.176\d* 0\.227\d* rg/);
+    const docForNames = await PDFDocument.load(bytes);
+    const decoded = docForNames.context.enumerateIndirectObjects().map(([, object]) => {
+      if (!(object instanceof PDFRawStream)) return '';
+      try {
+        return new TextDecoder('latin1').decode(decodePDFRawStream(object).decode());
+      } catch {
+        return new TextDecoder('latin1').decode(object.contents);
+      }
+    }).join('\n');
+    expect(decoded.replace(/\0/g, '')).toMatch(/Great ?Vibes/i);
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPage(0).getWidth()).toBe(612);
+    expect(doc.getPage(0).getHeight()).toBe(792);
   });
 
   it('draws a holiday mark without throwing', async () => {

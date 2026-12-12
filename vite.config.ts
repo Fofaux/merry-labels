@@ -1,4 +1,6 @@
 /// <reference types="vitest/config" />
+import { readdir, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -12,13 +14,26 @@ function siteBase(): string {
 
 const base = siteBase();
 
+function dropLooseFonts() {
+  return {
+    name: 'drop-loose-fonts',
+    apply: 'build' as const,
+    async closeBundle() {
+      const dir = join(process.cwd(), 'dist/fonts');
+      const names = await readdir(dir).catch(() => [] as string[]);
+      await Promise.all(names.filter((name) => name.endsWith('.ttf')).map((name) => unlink(join(dir, name))));
+    },
+  };
+}
+
 export default defineConfig({
   base,
   plugins: [
     react(),
+    dropLooseFonts(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'icons/*.png', 'fonts/*', 'sample-addresses.xlsx'],
+      includeAssets: ['favicon.svg', 'icons/*.png', 'fontpack.bin', 'fontpack.json', 'fonts/*.txt', 'sample-addresses.xlsx'],
       manifest: {
         name: 'Merry Labels',
         short_name: 'Merry Labels',
@@ -35,8 +50,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ttf,png,svg,xlsx,txt,webmanifest}'],
-        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        globPatterns: ['**/*.{js,css,html,bin,json,png,svg,xlsx,txt,webmanifest}'],
+        globIgnores: ['**/*.ttf'],
+        maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         skipWaiting: true,
         clientsClaim: true,
