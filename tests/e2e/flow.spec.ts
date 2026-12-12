@@ -1,0 +1,182 @@
+import { mkdirSync } from 'node:fs';
+import { expect, test, type Page } from '@playwright/test';
+import { PDFDocument } from 'pdf-lib';
+
+const ARTIFACTS = '/opt/cursor/artifacts';
+
+async function noOverflow(page: Page) {
+  const report = await page.evaluate(() => {
+    const root = document.documentElement;
+    const extra = root.scrollWidth - root.clientWidth;
+    let worst = { tag: '', cls: '', scroll: 0, client: 0 };
+    const walk = (el: Element) => {
+      if (el instanceof HTMLElement && el.scrollWidth > worst.scroll) {
+        worst = {
+          tag: el.tagName,
+          cls: el.className.toString().slice(0, 80),
+          scroll: el.scrollWidth,
+          client: el.clientWidth,
+        };
+      }
+      for (const child of el.children) walk(child);
+    };
+    walk(document.body);
+    return { extra, client: root.clientWidth, scroll: root.scrollWidth, worst };
+  });
+  expect(report.extra, JSON.stringify(report)).toBeLessThanOrEqual(1);
+}
+
+async function pdfFromLink(page: Page): Promise<Uint8Array> {
+  const href = await page.getByRole('link', { name: /Open/ }).getAttribute('href');
+  expect(href).toMatch(/^blob:/);
+  const b64 = await page.evaluate(async (url) => {
+    const res = await fetch(url!);
+    const buf = new Uint8Array(await res.arrayBuffer());
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < buf.length; i += chunk) {
+      binary += String.fromCharCode(...buf.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }, href);
+  return Uint8Array.from(Buffer.from(b64, 'base64'));
+}
+
+test('iPhone flow keeps addresses on the device and builds a letter PDF', async ({ page }, info) => {
+  test.skip(info.project.name !== 'iphone', 'iPhone only');
+  mkdirSync(ARTIFACTS, { recursive: true });
+  const outside: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.origin !== 'http://127.0.0.1:4173') outside.push(request.url());
+  });
+
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto('/');
+  await noOverflow(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  const viewport = await page.locator('meta[name="viewport"]').getAttribute('content');
+  expect(viewport).toContain('viewport-fit=cover');
+  expect(viewport).not.toContain('maximum-scale');
+  const searchSize = await page.getByRole('searchbox', { name: 'Search label types' }).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(searchSize).toBeGreaterThanOrEqual(16);
+  await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
+
+  await page.getByRole('searchbox').fill('return');
+  await expect(page.getByRole('button', { name: /5167/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /5195/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^5160/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear search' }).tap();
+  await page.getByRole('button', { name: /5160/ }).tap();
+  await noOverflow(page);
+  await page.screenshot({ path: `${ARTIFACTS}/iphone-1-labels.png` });
+
+  const dock = page.getByRole('button', { name: 'Continue' });
+  expect((await dock.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await dock.tap();
+
+  const accept = await page.locator('input[type="file"]').getAttribute('accept');
+  expect(accept).toContain('.xlsx');
+  expect(accept).toContain('.csv');
+  expect(accept).toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  const fileSize = await page.locator('input[type="file"]').evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(fileSize).toBeGreaterThanOrEqual(16);
+  await page.locator('input[type="file"]').setInputFiles('tests/fixtures/messy.csv');
+  await expect(page.getByText('Pat Lee')).toBeVisible();
+  await expect(page.getByText(/02134/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Try with sample data' }).tap();
+  await page.getByRole('button', { name: 'Use the sample' }).tap();
+  await expect(page.getByRole('button', { name: 'Cards' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Supplies' })).toBeVisible();
+  await expect(page.getByText('Jane Doe')).toBeVisible();
+  await noOverflow(page);
+  await page.screenshot({ path: `${ARTIFACTS}/iphone-2-addresses.png` });
+  await page.getByRole('button', { name: 'Continue' }).tap();
+
+  await expect(page.locator('[data-preview]')).toContainText('Jane Doe', { timeout: 15000 });
+  await expect(page.locator('[data-preview]')).toContainText('Apt 4');
+  await expect(page.locator('[data-preview]')).toContainText('02134');
+  await page.getByRole('button', { name: 'Add a line' }).tap();
+  await page.getByRole('button', { name: 'Notes', exact: true }).tap();
+  await expect(page.locator('[data-preview]')).toContainText('Neighbor');
+  await noOverflow(page);
+  await page.screenshot({ path: `${ARTIFACTS}/iphone-3-design.png` });
+
+  const next = page.getByRole('button', { name: 'Next address' });
+  for (let i = 0; i < 8; i += 1) {
+    const text = await page.locator('[data-preview]').innerText();
+    if (text.includes('Mary Ann Lee')) break;
+    await next.tap();
+  }
+  await expect(page.locator('[data-preview]')).toContainText('Mary Ann Lee');
+  await expect(page.locator('[data-preview]')).toContainText('9 Elm Street');
+  await expect(page.locator('[data-preview]')).toContainText('Austin, TX 78701');
+  const maryText = await page.locator('[data-preview]').innerText();
+  expect(maryText).not.toMatch(/ {2,}/);
+
+  for (let i = 0; i < 8; i += 1) {
+    const text = await page.locator('[data-preview]').innerText();
+    if (text.includes('Worthington-Smythe')) break;
+    await next.tap();
+  }
+  await expect(page.getByRole('status')).toContainText(/smaller|easier to read/);
+  await page.screenshot({ path: `${ARTIFACTS}/iphone-4-long-name.png` });
+
+  for (let i = 0; i < 8; i += 1) {
+    const text = await page.locator('[data-preview]').innerText();
+    if (text.includes('Holly')) break;
+    await next.tap();
+  }
+  await expect(page.locator('[data-preview]')).toContainText('Holly Jolly');
+  await expect(page.locator('[data-preview]')).toContainText('02134');
+
+  await page.getByRole('button', { name: 'Continue' }).tap();
+  await page.getByRole('button', { name: 'Later starting label' }).tap();
+  await page.getByRole('button', { name: 'Later starting label' }).tap();
+  await page.getByRole('checkbox', { name: /John Smith/ }).tap();
+  await expect(page.locator('[data-print-summary]')).toHaveText('6 addresses on 1 sheet.');
+  await expect(page.getByText('Starts at label 3.')).toBeVisible();
+  await noOverflow(page);
+  await page.screenshot({ path: `${ARTIFACTS}/iphone-5-print.png` });
+
+  await page.getByRole('button', { name: 'Make the labels' }).tap();
+  await expect(page.getByRole('link', { name: 'Open PDF' })).toBeVisible();
+  await page.screenshot({ path: `${ARTIFACTS}/iphone-6-ready.png` });
+  const labels = await pdfFromLink(page);
+  expect(Buffer.from(labels.subarray(0, 5)).toString()).toBe('%PDF-');
+  const labelDoc = await PDFDocument.load(labels);
+  expect(labelDoc.getPageCount()).toBe(1);
+  expect(labelDoc.getPage(0).getWidth()).toBe(612);
+  expect(labelDoc.getPage(0).getHeight()).toBe(792);
+
+  await page.getByRole('button', { name: 'Print a test page' }).tap();
+  await expect(page.getByRole('heading', { name: 'Test page ready' })).toBeVisible();
+  const testPdf = await pdfFromLink(page);
+  const testDoc = await PDFDocument.load(testPdf);
+  expect(testDoc.getPageCount()).toBe(1);
+  expect(testDoc.getPage(0).getWidth()).toBe(612);
+
+  const dump = await page.evaluate(() => JSON.stringify(localStorage));
+  expect(dump).not.toContain('Boston');
+  expect(dump).not.toContain('02134');
+  expect(dump).not.toContain('Main Street');
+  expect(dump).not.toContain('Neighbor');
+  expect(outside).toEqual([]);
+});
+
+
+test('iPad landscape keeps the design step in two columns', async ({ page }, info) => {
+  test.skip(info.project.name !== 'ipad', 'iPad only');
+  mkdirSync(ARTIFACTS, { recursive: true });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Continue' }).tap();
+  await page.getByRole('button', { name: 'Try with sample data' }).tap();
+  await page.getByRole('button', { name: 'Continue' }).tap();
+  await expect(page.locator('[data-preview]')).toContainText('Jane Doe', { timeout: 15000 });
+  const columns = await page.locator('.design').evaluate((el) => getComputedStyle(el).gridTemplateColumns);
+  expect(columns.split(' ').filter(Boolean).length).toBeGreaterThanOrEqual(2);
+  await noOverflow(page);
+  await page.screenshot({ path: `${ARTIFACTS}/ipad-design.png` });
+});

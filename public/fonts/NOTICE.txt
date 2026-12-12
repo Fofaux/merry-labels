@@ -1,0 +1,5 @@
+Nunito, Libre Franklin, Libre Baskerville, and Caveat are licensed under
+the SIL Open Font License, Version 1.1. The license for each family is
+in the OFL-*.txt files in this folder.
+
+The files here are Latin subsets from Google Fonts, packaged by Fontsource.
