@@ -138,6 +138,8 @@ export function FontWheel({ fonts, value, onChange }: Props) {
       indexRef.current = index;
       rootRef.current?.setAttribute('data-center', list[index].id);
     }
+    // A category filter can center a font the label is not using yet.
+    if (found < 0) onChangeRef.current(list[index].id);
     paint();
   }
 
@@ -244,9 +246,11 @@ export function FontWheel({ fonts, value, onChange }: Props) {
               }
               const index = fontsRef.current.findIndex((item) => item.id === font.id);
               if (index < 0) return;
+              onChangeRef.current(font.id);
               const n = fontsRef.current.length;
               let delta = index - posRef.current;
               delta -= n * Math.round(delta / n);
+              if (Math.abs(delta) < 0.001) return;
               settle(posRef.current + delta);
             }}
           >
